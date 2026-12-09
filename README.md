@@ -14,7 +14,7 @@ wakuang 是一个从零实现的 Windows Monero（XMR）CPU 矿工：底层使�
 
 ## 功能
 
-- 基于官方 RandomX 1.2.1（BSD-3）静态库，启用 JIT、硬件 AES、大页内存（可用时）
+- 内嵌官方 RandomX 1.2.1（BSD-3）x86-64 源码并直接编译进程序，启用 JIT、硬件 AES、大页内存（可用时）
 - 完整数据集模式（约 2.0 GiB）与轻量模式（约 256 MiB，`--light`）
 - 原生 Stratum 客户端，支持 TCP / TLS：
   - 默认使用 Monero/CryptoNote 方言：`login` → `job` → `submit`（兼容 SupportXMR、xmr-node-proxy）
@@ -219,12 +219,12 @@ src/
   config.cpp/.h             命令行解析与帮助
   selftest.cpp/.h           本地模拟矿池自检
   util.cpp/.h               十六进制、目标/难度、变长整数、日志等
-third_party/RandomX-1.2.1/  官方 RandomX 源码（BSD-3）
+  randomx/                  内嵌的 RandomX 1.2.1 x86-64 源码（BSD-3，含 JIT 汇编）
 ```
 
 ## 许可证
 
-- `third_party/RandomX-1.2.1` 使用 BSD-3-Clause 许可证，详见其 `LICENSE`。
+- `src/randomx` 使用 BSD-3-Clause 许可证，详见 `src/randomx/LICENSE`。
 - 其余代码未单独声明开源许可证；如需商用或再分发，请先确认第三方组件的许可要求。
 
 ## 免责声明
