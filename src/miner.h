@@ -53,6 +53,9 @@ public:
     void clearJob();
     std::shared_ptr<const Job> currentJob() const;
 
+    // 0 = 暂停挖矿，1000 = 全速，其余按占空比降速。
+    void setThrottlePermille(int permille);
+
     uint64_t totalHashes() const;
     void sample();
     double hashrate() const { return hashrate_; }
@@ -82,6 +85,7 @@ private:
 
     int threads_ = 1;
     std::atomic<bool> stop_{false};
+    std::atomic<int> throttlePermille_{1000};
     std::vector<std::thread> workers_;
     std::vector<uintptr_t> coreMasks_;
 

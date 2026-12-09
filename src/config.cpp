@@ -178,6 +178,15 @@ bool parseArgs(int argc, char** argv, Config& cfg, std::string& error) {
             cfg.hugePages = false;
         } else if (arg == "--no-affinity") {
             cfg.affinity = false;
+        } else if (arg == "--cpu-limit" || arg == "--max-cpu") {
+            std::string value = takeValue(i, arg);
+            if (!error.empty()) return false;
+            cfg.cpuLimit = parseInt(value, "cpu-limit", error);
+            if (!error.empty()) return false;
+            if (cfg.cpuLimit < 0 || cfg.cpuLimit > 100) {
+                error = "cpu-limit must be between 0 and 100 (0 disables the limit)";
+                return false;
+            }
         } else if (arg == "--benchmark") {
             cfg.benchmarkSeconds = 10;
             if (i + 1 < argc && argv[i + 1][0] != '-') {
@@ -269,6 +278,8 @@ void printUsage() {
         "      --light            轻量模式（256 MiB，慢约 5-8 倍，适合小内存）\n"
         "      --no-huge-pages    禁用大页内存（默认尝试启用）\n"
         "      --no-affinity      不绑定物理核心（默认绑定，减少线程迁移）\n"
+        "      --cpu-limit <n>    限制总 CPU 占用百分比（1..100，0 关闭）\n"
+        "                         例如 50 表示含其他程序在内不超过 50%%\n"
         "      --keepalive <sec>  空闲保活间隔，默认 60 秒，0 为关闭\n"
         "      --retries <n>      断线重连次数，0 表示无限重连\n"
         "\n"

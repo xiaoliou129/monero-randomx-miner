@@ -20,6 +20,8 @@ struct Config {
     bool light = false;
     bool hugePages = true;
     bool affinity = true;
+    // 限制总 CPU 占用百分比（1..100），0 表示不限制。
+    int cpuLimit = 0;
     int benchmarkSeconds = 0;
     int tuneSeconds = 0;
     bool selfTest = false;

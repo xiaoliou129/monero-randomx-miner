@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include "config.h"
+#include "cpulimit.h"
 #include "miner.h"
 #include "stratum.h"
 
@@ -43,6 +44,10 @@ private:
     std::string login_;
     Miner miner_;
     StratumClient client_;
+    CpuLimiter cpuLimiter_;
+    uint64_t lastCpuUpdateMs_ = 0;
+    bool cpuLimitAnnounced_ = false;
+    bool cpuPaused_ = false;
 
     uint64_t nextId_ = 1;
     uint64_t loginId_ = 0;

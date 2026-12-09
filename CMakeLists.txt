@@ -76,6 +76,7 @@ add_executable(wakuang
     src/main.cpp
     src/app.cpp
     src/config.cpp
+    src/cpulimit.cpp
     src/miner.cpp
     src/stratum.cpp
     src/selftest.cpp
@@ -92,7 +93,7 @@ target_compile_definitions(wakuang PRIVATE
     _WIN32_WINNT=0x0601
 )
 
-target_link_libraries(wakuang PRIVATE randomx Threads::Threads ws2_32)
+target_link_libraries(wakuang PRIVATE randomx Threads::Threads ws2_32 winmm)
 
 if(WAKUANG_TLS)
     find_package(OpenSSL REQUIRED)

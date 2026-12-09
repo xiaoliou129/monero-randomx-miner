@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
+#include <cstdio>
 #include <thread>
 
 namespace wk {
@@ -11,6 +13,12 @@ namespace {
 
 constexpr size_t kMaxSharesPerSecond = 5;
 constexpr uint64_t kShareRateWindowMs = 1000;
+
+std::string formatPercent(double value) {
+    char buffer[32];
+    std::snprintf(buffer, sizeof(buffer), "%.1f%%", value);
+    return std::string(buffer);
+}
 
 uint64_t parsePoolTarget(const nlohmann::json& value, bool littleEndian) {
     try {
@@ -77,7 +85,8 @@ bool isSuccessResult(const nlohmann::json& result) {
 
 } // namespace
 
-App::App(const Config& cfg) : cfg_(cfg), login_(cfg.login()), miner_(cfg_) {
+App::App(const Config& cfg)
+    : cfg_(cfg), login_(cfg.login()), miner_(cfg_), cpuLimiter_(cfg.cpuLimit) {
     miner_.onShare = [this](const Share& share) {
         std::lock_guard<std::mutex> lock(shareMutex_);
         if (shareQueue_.size() < 512) {
@@ -100,7 +109,16 @@ int App::run() {
     }
 
     startMs_ = nowMs();
+    lastCpuUpdateMs_ = startMs_;
+    if (cpuLimiter_.enabled()) {
+        // 先暂停 0.5 秒采集一份无挖矿负载的基线，避免启动瞬间冲高。
+        miner_.setThrottlePermille(0);
+    }
     miner_.start();
+    if (cpuLimiter_.enabled()) {
+        logf(LogLevel::Info, "CPU 限制已启用: 含其他程序的总占用不超过 ",
+             cfg_.cpuLimit, "%（每 500ms 动态调整）");
+    }
     int attempt = 0;
 
     while (!g_stop.load()) {
@@ -188,6 +206,39 @@ int App::run() {
             drainShares();
 
             uint64_t now = nowMs();
+
+            if (cpuLimiter_.enabled() && now - lastCpuUpdateMs_ >= 500) {
+                bool wasPaused = cpuPaused_;
+                int duty = cpuLimiter_.update(miner_.threadCount());
+                miner_.setThrottlePermille(duty);
+                bool paused = duty <= 0;
+
+                if (cpuLimiter_.hasSample()) {
+                    logf(LogLevel::Debug, "CPU 采样: 系统 ",
+                         formatPercent(cpuLimiter_.systemPercent()), "，进程 ",
+                         formatPercent(cpuLimiter_.processPercent()), "，其他 ",
+                         formatPercent(cpuLimiter_.otherPercent()), "，占空比 ",
+                         duty / 10.0, "%");
+                }
+                if (!cpuLimitAnnounced_ && cpuLimiter_.hasSample()) {
+                    cpuLimitAnnounced_ = true;
+                    logf(LogLevel::Info, "CPU 限制: 目标总占用 <= ", cfg_.cpuLimit,
+                         "%，当前系统占用 ", formatPercent(cpuLimiter_.systemPercent()),
+                         "，占空比 ", duty / 10.0, "%");
+                }
+                if (paused && !wasPaused && cpuLimiter_.hasSample()) {
+                    logf(LogLevel::Warn, "CPU 限制: 系统占用 ",
+                         formatPercent(cpuLimiter_.systemPercent()), "，超过 ",
+                         cfg_.cpuLimit, "%，暂停挖矿");
+                } else if (!paused && wasPaused) {
+                    logf(LogLevel::Info, "CPU 限制: 系统占用 ",
+                         formatPercent(cpuLimiter_.systemPercent()),
+                         "，恢复挖矿（占空比 ", duty / 10.0, "%）");
+                }
+                cpuPaused_ = paused;
+                lastCpuUpdateMs_ = now;
+            }
+
             if (now - lastSample >= 1000) {
                 miner_.sample();
                 lastSample = now;
@@ -706,10 +757,20 @@ void App::printStats() {
                   std::to_string(job->height);
     }
 
+    std::string cpuText;
+    if (cpuLimiter_.enabled()) {
+        char buffer[96];
+        std::snprintf(buffer, sizeof(buffer),
+                      " | CPU %.1f%% (限制 %d%%, 占空比 %.0f%%)",
+                      cpuLimiter_.systemPercent(), cfg_.cpuLimit,
+                      cpuLimiter_.dutyPermille() / 10.0);
+        cpuText = buffer;
+    }
+
     logf(LogLevel::Info, formatHashrate(miner_.hashrate()), " | 累计 ",
          miner_.totalHashes(), " | 份额 ", accepted_.load(), " 接受 / ",
          rejected_.load(), " 拒绝 / ", submitted_.load(), " 提交 / ",
-         dropped_.load(), " 丢弃", " | ", jobText, " | 运行 ",
+         dropped_.load(), " 丢弃", cpuText, " | ", jobText, " | 运行 ",
          formatDuration(uptime));
 }
 

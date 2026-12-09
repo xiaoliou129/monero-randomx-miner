@@ -6,6 +6,7 @@
 #include <thread>
 
 #include <windows.h>
+#include <mmsystem.h>
 
 #include "app.h"
 #include "config.h"
@@ -53,6 +54,25 @@ void prepareMiningEnvironment() {
     SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
 #endif
 }
+
+// 提高 Sleep 精度，CPU 限流才能按毫秒级占空比工作。
+struct ScopedTimerResolution {
+    bool active = false;
+
+    explicit ScopedTimerResolution(bool enable) {
+        if (enable) {
+            timeBeginPeriod(1);
+            active = true;
+        }
+    }
+
+    ~ScopedTimerResolution() {
+        if (active) timeEndPeriod(1);
+    }
+
+    ScopedTimerResolution(const ScopedTimerResolution&) = delete;
+    ScopedTimerResolution& operator=(const ScopedTimerResolution&) = delete;
+};
 
 int runBenchmark(const wk::Config& cfg) {
     wk::Miner miner(cfg);
@@ -177,6 +197,7 @@ int main(int argc, char** argv) {
     wk::setLogLevel(cfg.verbose ? wk::LogLevel::Debug : wk::LogLevel::Info);
     SetConsoleCtrlHandler(controlHandler, TRUE);
     prepareMiningEnvironment();
+    ScopedTimerResolution timerResolution(cfg.cpuLimit > 0 && cfg.cpuLimit < 100);
 
     if (cfg.selfTest) {
         return wk::runSelfTest(cfg);

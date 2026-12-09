@@ -145,6 +145,10 @@ bool Miner::init(std::string& error) {
             unsigned hw = std::thread::hardware_concurrency();
             int initThreads = std::max(threads_, hw > 0 ? static_cast<int>(hw) : threads_);
             initThreads = std::max(1, std::min(initThreads, 8));
+            if (cfg_.cpuLimit > 0) {
+                int cpuCapped = static_cast<int>(hw) * cfg_.cpuLimit / 100;
+                initThreads = std::max(1, std::min(initThreads, cpuCapped));
+            }
             logf(LogLevel::Info, "正在初始化 RandomX 数据集（2080 MiB，",
                  initThreads, " 线程）...");
             uint64_t begin = nowMs();
@@ -258,6 +262,12 @@ void Miner::clearJob() {
     setJob(nullptr);
 }
 
+void Miner::setThrottlePermille(int permille) {
+    if (permille < 0) permille = 0;
+    if (permille > 1000) permille = 1000;
+    throttlePermille_.store(permille, std::memory_order_relaxed);
+}
+
 std::shared_ptr<const Job> Miner::currentJob() const {
     std::lock_guard<std::mutex> lock(jobMutex_);
     return job_;
@@ -306,7 +316,6 @@ void Miner::worker(int index) {
     uint32_t nonce = rng();
     uint32_t stride = static_cast<uint32_t>(threads_);
     uint8_t hash[32];
-    uint64_t localCount = 0;
 
     while (!stop_.load(std::memory_order_relaxed)) {
         uint64_t generation = jobGeneration_.load(std::memory_order_acquire);
@@ -337,11 +346,11 @@ void Miner::worker(int index) {
         nonce += stride;
         std::memcpy(blob.data() + job->nonceOffset, &usedNonce, 4);
 
+        auto hashBegin = std::chrono::steady_clock::now();
         randomx_calculate_hash(vm, blob.data(), blob.size(), hash);
-        ++localCount;
-        if ((localCount & 0x3F) == 0) {
-            hashCount_[index].fetch_add(64, std::memory_order_relaxed);
-        }
+        auto hashEnd = std::chrono::steady_clock::now();
+        // 每个哈希都立即计入统计，低占空比时针数不会因批量刷新而长时间不动。
+        hashCount_[index].fetch_add(1, std::memory_order_relaxed);
 
         if (meetsTarget(hash, job->target32)) {
             Share share;
@@ -353,9 +362,28 @@ void Miner::worker(int index) {
                 onShare(share);
             }
         }
+
+        // CPU 占用限制：按占空比在每次哈希后休眠；0 表示暂停。
+        int throttle = throttlePermille_.load(std::memory_order_relaxed);
+        if (throttle <= 0) {
+            while (!stop_.load(std::memory_order_relaxed) &&
+                   throttlePermille_.load(std::memory_order_relaxed) <= 0) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+        } else if (throttle < 1000) {
+            auto busyUs = std::chrono::duration_cast<std::chrono::microseconds>(
+                              hashEnd - hashBegin)
+                              .count();
+            if (busyUs > 0) {
+                long long sleepUs = busyUs * (1000 - throttle) / throttle;
+                if (sleepUs > 200000) sleepUs = 200000;
+                if (sleepUs > 0) {
+                    std::this_thread::sleep_for(std::chrono::microseconds(sleepUs));
+                }
+            }
+        }
     }
 
-    hashCount_[index].fetch_add(localCount & 0x3F, std::memory_order_relaxed);
     randomx_destroy_vm(vm);
 }
 
