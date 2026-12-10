@@ -116,7 +116,7 @@ int App::run() {
     }
     miner_.start();
     if (cpuLimiter_.enabled()) {
-        logf(LogLevel::Info, "CPU 限制已启用: 含其他程序的总占用不超过 ",
+        logf(LogLevel::Debug, "CPU 限制已启用: 含其他程序的总占用不超过 ",
              cfg_.cpuLimit, "%（每 500ms 动态调整）");
     }
     int attempt = 0;
@@ -220,18 +220,12 @@ int App::run() {
                          formatPercent(cpuLimiter_.otherPercent()), "，占空比 ",
                          duty / 10.0, "%");
                 }
-                if (!cpuLimitAnnounced_ && cpuLimiter_.hasSample()) {
-                    cpuLimitAnnounced_ = true;
-                    logf(LogLevel::Info, "CPU 限制: 目标总占用 <= ", cfg_.cpuLimit,
-                         "%，当前系统占用 ", formatPercent(cpuLimiter_.systemPercent()),
-                         "，占空比 ", duty / 10.0, "%");
-                }
                 if (paused && !wasPaused && cpuLimiter_.hasSample()) {
-                    logf(LogLevel::Warn, "CPU 限制: 系统占用 ",
+                    logf(LogLevel::Debug, "CPU 限制: 系统占用 ",
                          formatPercent(cpuLimiter_.systemPercent()), "，超过 ",
                          cfg_.cpuLimit, "%，暂停挖矿");
                 } else if (!paused && wasPaused) {
-                    logf(LogLevel::Info, "CPU 限制: 系统占用 ",
+                    logf(LogLevel::Debug, "CPU 限制: 系统占用 ",
                          formatPercent(cpuLimiter_.systemPercent()),
                          "，恢复挖矿（占空比 ", duty / 10.0, "%）");
                 }
@@ -757,20 +751,10 @@ void App::printStats() {
                   std::to_string(job->height);
     }
 
-    std::string cpuText;
-    if (cpuLimiter_.enabled()) {
-        char buffer[96];
-        std::snprintf(buffer, sizeof(buffer),
-                      " | CPU %.1f%% (限制 %d%%, 占空比 %.0f%%)",
-                      cpuLimiter_.systemPercent(), cfg_.cpuLimit,
-                      cpuLimiter_.dutyPermille() / 10.0);
-        cpuText = buffer;
-    }
-
     logf(LogLevel::Info, formatHashrate(miner_.hashrate()), " | 累计 ",
          miner_.totalHashes(), " | 份额 ", accepted_.load(), " 接受 / ",
          rejected_.load(), " 拒绝 / ", submitted_.load(), " 提交 / ",
-         dropped_.load(), " 丢弃", cpuText, " | ", jobText, " | 运行 ",
+         dropped_.load(), " 丢弃 | ", jobText, " | 运行 ",
          formatDuration(uptime));
 }
 

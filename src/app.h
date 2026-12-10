@@ -46,7 +46,6 @@ private:
     StratumClient client_;
     CpuLimiter cpuLimiter_;
     uint64_t lastCpuUpdateMs_ = 0;
-    bool cpuLimitAnnounced_ = false;
     bool cpuPaused_ = false;
 
     uint64_t nextId_ = 1;
